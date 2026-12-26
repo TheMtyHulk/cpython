@@ -4,6 +4,7 @@ import copy
 import copyreg
 import weakref
 import abc
+from collections import namedtuple
 from operator import le, lt, ge, gt, eq, ne, attrgetter
 
 import unittest
@@ -701,7 +702,6 @@ class TestCopy(unittest.TestCase):
         # gh-164104: the cycle runs through the constructor arguments
         # instead of the instance state, as with a self-referential
         # named tuple.
-        from collections import namedtuple
         Node = namedtuple("Node", "children")
         x = Node([])
         x.children.append(x)
@@ -983,10 +983,9 @@ class TestCopy(unittest.TestCase):
         g.b()
 
     def test_deepcopy_recursive_bound_method(self):
-        # gh-164104: deep-copying a bound method that its own __self__
-        # references must preserve cyclic identity rather than producing
-        # two copies of the method.
-        class Foo(object):
+        # gh-164104: deep-copying a bound method stored on its own
+        # __self__ must preserve cyclic identity.
+        class Foo:
             def m(self):
                 pass
         f = Foo()
@@ -994,6 +993,21 @@ class TestCopy(unittest.TestCase):
         g = copy.deepcopy(f.b)
         self.assertIsNot(g.__self__, f)
         self.assertIs(g.__self__.b, g)
+
+    def test_deepcopy_recursive_custom_deepcopy(self):
+        # gh-164104: the cycle runs through a custom __deepcopy__()
+        # rather than the constructor arguments or instance state.
+        class C:
+            def __deepcopy__(self, memo):
+                new = C()
+                new.ref = copy.deepcopy(self.ref, memo)
+                return new
+        x = C()
+        x.ref = [x]
+        y = copy.deepcopy(x)
+        self.assertIsNot(y, x)
+        self.assertIsNot(y.ref, x.ref)
+        self.assertIs(y.ref[0], y)
 
     def test_deepcopy_memo_none_result(self):
         # Objects whose deepcopy result is None must still be memoized.
